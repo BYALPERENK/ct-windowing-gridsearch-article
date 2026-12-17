@@ -1,8 +1,8 @@
-"""Figure 4 - schematic of Experiment A: each input (RAW, BRAIN) trains its own copy of
+"""Figure 3 - schematic of Experiment A: each input (RAW, BRAIN) trains its own copy of
 the models; test results are then compared. The CT panels are real renderings of
 one example slice given with --dicom.
 
-    python scripts/figures/make_fig4_experiment_a.py --dicom example.dcm --out figures/experiment_A.png
+    python scripts/figures/make_experiment_a_figure.py --dicom example.dcm --out figures/experiment_A.png
 """
 import argparse
 _p = argparse.ArgumentParser(description=__doc__.split(chr(10) * 2)[0])

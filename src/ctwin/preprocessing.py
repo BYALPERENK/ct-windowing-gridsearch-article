@@ -2,11 +2,13 @@
 
 Each 2D NCCT slice is converted to a 256x256 int16 array of Hounsfield Units:
 
-1. MONOCHROME1 images are inverted to the MONOCHROME2 convention
-   (max_val - pixel, with max_val = 2**BitsStored - 1), before rescaling.
-2. Pixel values are converted to HU with RescaleSlope / RescaleIntercept.
-3. The HU array is resized to 256x256 with area interpolation (cv2.INTER_AREA).
-4. The result is rounded with np.rint and stored as int16.
+1. Stored pixel values are converted to HU with RescaleSlope / RescaleIntercept.
+2. The HU array is resized to 256x256 with area interpolation (cv2.INTER_AREA).
+3. The result is rounded with np.rint and stored as int16.
+
+No photometric inversion is applied: PhotometricInterpretation describes how
+an image is displayed, not its HU values, and none of the DICOM slices of
+E-NCCT is encoded as MONOCHROME1.
 
 No windowing is applied here; windowing happens at load time (see windowing.py).
 """
@@ -27,12 +29,7 @@ TARGET_SIZE = (256, 256)
 
 def dicom_to_hu(ds: pydicom.Dataset) -> np.ndarray:
     """Return the pixel data of a DICOM dataset in Hounsfield Units (float64)."""
-    pixel_array = ds.pixel_array
-    if ds.PhotometricInterpretation == "MONOCHROME1":
-        bits_stored = getattr(ds, "BitsStored", 12)
-        max_val = (2 ** bits_stored) - 1
-        pixel_array = max_val - pixel_array
-    image = pixel_array.astype(np.float64)
+    image = ds.pixel_array.astype(np.float64)
     slope = float(getattr(ds, "RescaleSlope", 1))
     intercept = float(getattr(ds, "RescaleIntercept", 0))
     return image * slope + intercept

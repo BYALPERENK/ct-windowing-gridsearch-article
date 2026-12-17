@@ -1,9 +1,11 @@
 """Experiment A: RAW input vs. the clinical brain window (WW=80, WC=40)
 for one task (paper Sec. 3.3.1; 4 architectures x 2 conditions x 5 seeds).
 
-RAW scales each split to [0, 1] with that split's own global HU minimum and
-maximum; BRAIN applies the brain window. Each run writes one result file;
-runs whose file is already complete are skipped.
+RAW scales all three splits with the global HU minimum and maximum of the
+task's training split, without clipping; BRAIN applies the brain window. Each
+run writes one result file; runs whose file is already complete are skipped.
+(Version 0.1.0 of this script normalized each split with its own extrema. Do
+not continue a results folder that holds RAW files of that version.)
 
     python scripts/train/run_experiment_a.py --task ischemic \
         --data-root data/curated --results-dir results/experiment_a
@@ -26,7 +28,7 @@ from ctwin.layout import SPLITS
 from ctwin.metrics import compute_class_weights
 from ctwin.results_io import experiment_a_result_path, is_complete, write_experiment_a_result
 from ctwin.training import NUM_CLASSES, amp_setup, train_and_evaluate
-from ctwin.windowing import apply_window, raw_minmax_normalize
+from ctwin.windowing import apply_window, hu_extrema, raw_minmax_normalize
 
 
 def parse_args(argv=None):
@@ -86,12 +88,15 @@ def main(argv=None) -> int:
     train_tf = train_transform()
     amp_ctx, scaler = amp_setup(device)
 
-    # normalized inputs, computed once per needed condition (RAW: per split)
+    # normalized inputs, computed once per needed condition; the RAW constants
+    # come from the training split and are applied to all three splits
+    raw_range = hu_extrema(raw["train"][0])
+    print(f"training HU extrema (RAW constants): {raw_range}")
     inputs = {}
     for cond in {c for _, c, _ in missing}:
         window = EXPERIMENT_A_CONDITIONS[cond]
         if window is None:
-            inputs[cond] = {s: (raw_minmax_normalize(raw[s][0]), raw[s][1]) for s in SPLITS}
+            inputs[cond] = {s: (raw_minmax_normalize(raw[s][0], *raw_range), raw[s][1]) for s in SPLITS}
         else:
             inputs[cond] = {s: (apply_window(raw[s][0], *window), raw[s][1]) for s in SPLITS}
 
@@ -110,7 +115,7 @@ def main(argv=None) -> int:
             train_tf=train_tf, class_names=class_names, pretrained=not args.no_pretrained,
         )
         write_experiment_a_result(out_path, args.task, arch, cfg, seed, cond,
-                                  EXPERIMENT_A_CONDITIONS[cond], run, class_names)
+                                  EXPERIMENT_A_CONDITIONS[cond], run, class_names, raw_range=raw_range)
         print(f"  {run['epochs']} epochs, {run['duration']:.1f} s -> {out_path}")
     return 0
 

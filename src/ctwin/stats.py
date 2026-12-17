@@ -5,7 +5,9 @@ Every comparison pairs the five per-seed values of two conditions. The
 primary test is the two-sided paired t-test; the effect size is Cohen's d_z
 (mean paired difference / its SD), the 95% CI is mean +- t_{0.975, n-1} SD/sqrt(n),
 and the Wilcoxon signed-rank (SciPy defaults; exact for five non-zero, untied
-differences) and Shapiro-Wilk tests of the differences are reported alongside.
+differences) and Shapiro-Wilk tests of the differences are reported alongside. p_greater is
+the one-sided paired t-test of x > y, used for the superiority analysis of the
+grid search.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ def paired_comparison(x, y) -> dict:
     """Compare x against y, seed by seed (difference = x - y).
 
     When all differences are equal (zero variance) the test statistics are
-    undefined: p, d_z, and the Wilcoxon and Shapiro-Wilk p-values are NaN, and
+    undefined: p, p_greater, d_z, and the Wilcoxon and Shapiro-Wilk p-values are NaN, and
     adjust() refuses a family that contains such a comparison.
     """
     x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
@@ -42,6 +44,7 @@ def paired_comparison(x, y) -> dict:
         "ci_high": mean + half,
         "dz": math.nan if degenerate else mean / sd,
         "p": math.nan if degenerate else float(stats.ttest_rel(x, y).pvalue),
+        "p_greater": math.nan if degenerate else float(stats.ttest_rel(x, y, alternative="greater").pvalue),
         "p_wilcoxon": math.nan if np.all(d == 0) else float(stats.wilcoxon(d).pvalue),
         "p_shapiro": math.nan if degenerate else float(stats.shapiro(d).pvalue),
     }

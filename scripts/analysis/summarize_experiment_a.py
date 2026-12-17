@@ -10,8 +10,10 @@ For each task it prints and saves:
 * the test confusion matrices,
 and, over both tasks, the rows of the Experiment A table of the paper (test
 F1 and AUROC, mean +- SD, and their differences). Every architecture and
-condition must have exactly one result file per seed. The paired tests of
-the paper are not computed by this script.
+condition must have exactly one result file per seed. A run with an undefined
+(NaN) AUROC is left out of the AUROC mean and SD of its condition, and its seed
+is left out of the BRAIN - RAW difference; n is the number of seeds used. The
+paired tests of the paper are not computed by this script.
 
     python scripts/analysis/summarize_experiment_a.py \
         --ischemic-dir results/experiment_a/ischemic \
@@ -55,12 +57,19 @@ def aggregate(records):
             for metric in METRICS:
                 vals = [r["splits"][split][metric] for r in recs
                         if split in r["splits"] and r["splits"][split].get(metric) is not None]
-                if vals:
+                ok = [v for v in vals if np.isfinite(v)]
+                if ok:
                     agg[key][split][metric] = dict(
-                        mean=float(np.mean(vals)),
-                        std=float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0,
-                        min=float(np.min(vals)), max=float(np.max(vals)), n=len(vals), values=vals)
+                        mean=float(np.mean(ok)),
+                        std=float(np.std(ok, ddof=1)) if len(ok) > 1 else 0.0,
+                        min=float(np.min(ok)), max=float(np.max(ok)), n=len(ok), values=vals)
     return agg
+
+
+def paired_difference(brain, raw):
+    """Mean BRAIN - RAW over the seeds for which both values are defined."""
+    d = np.array(brain["values"], dtype=float) - np.array(raw["values"], dtype=float)
+    return float(d[np.isfinite(d)].mean())
 
 
 def ordered_keys(agg):
@@ -118,7 +127,7 @@ def summarize_task(task, records, folders, out_dir, log):
         cells = []
         for m in METRICS:
             if m in raw and m in brain:
-                d = brain[m]["mean"] - raw[m]["mean"]
+                d = paired_difference(brain[m], raw[m])
                 cells.append(f"{d:+17.2f}" if m == "acc" else f"{d:+17.4f}")
             else:
                 cells.append(f"{'-':>17}")
@@ -171,13 +180,14 @@ def paper_table(aggs, log):
             try:
                 raw, brain = agg[(arch, "RAW")]["TEST"], agg[(arch, "BRAIN")]["TEST"]
                 cells = [f"{x[m]['mean']:.3f}+-{x[m]['std']:.3f}" for x in (raw, brain) for m in ("f1_macro", "auroc")]
-                df = brain["f1_macro"]["mean"] - raw["f1_macro"]["mean"]
-                da = brain["auroc"]["mean"] - raw["auroc"]["mean"]
+                df = paired_difference(brain["f1_macro"], raw["f1_macro"])
+                da = paired_difference(brain["auroc"], raw["auroc"])
             except KeyError:
                 log(f"{task:<12} {ARCHITECTURES[arch]:<16} | missing data")
                 continue
             log(f"{task:<12} {ARCHITECTURES[arch]:<16} | {cells[0]:>13} {cells[1]:>13} | "
-                f"{cells[2]:>13} {cells[3]:>13} | {df:+7.3f} {da:+7.3f}")
+                f"{cells[2]:>13} {cells[3]:>13} | {df:+7.3f} {da:+7.3f}"
+                + (f"   (RAW AUROC: n={raw['auroc']['n']})" if raw["auroc"]["n"] < len(SEEDS) else ""))
 
 
 def main(argv=None) -> int:

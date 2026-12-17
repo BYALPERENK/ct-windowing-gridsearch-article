@@ -2,7 +2,8 @@ import math
 
 import numpy as np
 
-from ctwin.results_io import grid_result_path, is_complete, parse_result_text, write_grid_result
+from ctwin.results_io import (experiment_a_result_path, grid_result_path, is_complete, parse_result_text,
+                              write_experiment_a_result, write_grid_result)
 from ctwin.training import TrainConfig
 
 CFG = TrainConfig(batch_size=8, max_epochs=3, learning_rate=3e-5, lr_patience=5, early_stop_patience=13,
@@ -29,6 +30,15 @@ def test_round_trip(tmp_path):
     assert p["splits"]["TEST"]["acc"] == 65.5
     assert math.isnan(p["splits"]["TEST"]["auroc"])
     assert p["splits"]["VAL"]["cm"] == [[30, 10], [5, 20]]
+
+
+def test_raw_result_records_the_training_constants(tmp_path):
+    path = experiment_a_result_path(str(tmp_path), "ischemic", "resnet50", "RAW", 42)
+    write_experiment_a_result(path, "ischemic", "resnet50", CFG, 42, "RAW", None, _run(), ("0", "1"),
+                              raw_range=(-8192, 12712))
+    text = open(path, encoding="utf-8").read()
+    assert is_complete(path) and "RAW constants: [-8192, 12712] HU" in text
+    assert parse_result_text(text)["condition"] == "RAW"
 
 
 def test_truncated_file_is_incomplete(tmp_path):

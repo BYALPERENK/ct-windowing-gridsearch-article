@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ctwin"
-version = "0.1.0"
+version = "0.2.0"
 description = "Code for 'Is the Clinical Brain Window Optimal for AI?': CT windowing grid search for stroke classification on non-contrast CT"
 readme = "README.md"
 license = { file = "LICENSE" }

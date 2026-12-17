@@ -10,7 +10,8 @@ The study trains four architectures (ResNet-50, DenseNet-121,
 EfficientNet-B0, MobileViTv2-175) on two binary tasks (normal vs. ischemic,
 normal vs. hemorrhagic) and compares windowed inputs:
 
-* **Experiment A**: raw HU input (split-wide min-max scaling) vs. the
+* **Experiment A**: raw HU input (min-max scaling with the extrema
+  of the training split, applied to all three splits) vs. the
   clinical brain window (WW = 80, WC = 40); 80 runs.
 * **Experiment B**: every window of a 22 x 16 grid (WW 10-220 HU, WC 0-150 HU,
   steps of 10 HU) against the clinical window; 14,080 runs.
@@ -33,8 +34,11 @@ pip install -e .
 `requirements.txt` pins the versions stated in the paper (PyTorch 2.13.0,
 torchvision 0.28.0, timm 1.0.28, SciPy 1.13.1, statsmodels 0.14.2); the
 versions of the other packages used in the original experiments were not
-recorded. Without `pip install -e .`, set `PYTHONPATH=src` before running the
-scripts. Run the tests with `pytest`.
+recorded. The 40 RAW runs of Experiment A reported in the paper were executed
+later, with PyTorch 2.15.0, torchvision 0.29.2, timm 1.0.32 and CUDA 13.4.
+
+Without `pip install -e .`, set `PYTHONPATH=src` before running the scripts. Run
+the tests with `pytest`.
 
 ## Repository layout
 
@@ -45,13 +49,13 @@ src/ctwin/            library code
   windowing.py        windowing and RAW min-max normalization
   data.py, models.py  data loading, the four timm architectures
   training.py         training and evaluation of one run
-  configs.py          hyperparameters of every experiment (paper Table 2)
+  configs.py          hyperparameters of every experiment (paper Table 4)
   results_io.py       per-run result files
   analysis.py, stats.py   collecting results, paired tests
 scripts/data/         dataset preparation (paper Sec. 3.1)
 scripts/train/        Experiment A and the grid search
-scripts/analysis/     figures 6-9, Experiment A summary, statistics
-scripts/figures/      schematic figures 4 and 5
+scripts/analysis/     figures 5-8, Experiment A summary, statistics
+scripts/figures/      schematic figures 3 and 4
 tests/
 ```
 
@@ -124,7 +128,7 @@ be restarted.
 ## 3. Analysis and figures
 
 ```bash
-# Figures 6-9 (heatmaps and marginal plots) and the descriptive numbers of Sec. 4.2
+# Figures 5-8 (heatmaps and marginal plots) and the descriptive numbers of Sec. 4.2
 python scripts/analysis/grid_figures.py --ischemic-dir results/grid/ischemic \
     --hemorrhagic-dir results/grid/hemorrhagic --out-dir figures
 
@@ -132,15 +136,16 @@ python scripts/analysis/grid_figures.py --ischemic-dir results/grid/ischemic \
 python scripts/analysis/summarize_experiment_a.py --ischemic-dir results/experiment_a/ischemic \
     --hemorrhagic-dir results/experiment_a/hemorrhagic --out-dir analysis/experiment_a
 
-# paired tests, multiple-comparison corrections, transfer and surface agreement
+# paired tests, multiple-comparison corrections (two- and one-sided), AUROC
+# sensitivity analysis, transfer and surface agreement
 python scripts/analysis/compute_statistics.py \
     --grid-ischemic-dir results/grid/ischemic --grid-hemorrhagic-dir results/grid/hemorrhagic \
     --expa-ischemic-dir results/experiment_a/ischemic \
     --expa-hemorrhagic-dir results/experiment_a/hemorrhagic --out-dir analysis/statistics
 
-# schematic figures 4 and 5, drawn around one example NCCT slice
-python scripts/figures/make_fig4_experiment_a.py --dicom <slice.dcm> --out figures/experiment_A.png
-python scripts/figures/make_fig5_experiment_b.py --dicom <slice.dcm> --out figures/experiment_B.png
+# schematic figures 3 and 4, drawn around one example NCCT slice
+python scripts/figures/make_experiment_a_figure.py --dicom <slice.dcm> --out figures/experiment_A.png
+python scripts/figures/make_experiment_b_figure.py --dicom <slice.dcm> --out figures/experiment_B.png
 ```
 
 The analysis scripts also read the result folders of the original
@@ -149,12 +154,34 @@ experiments, whose architecture folders had other names (see
 Turkish.
 
 `compute_statistics.py` was written for this repository: the statistics in the
-paper were computed with ad hoc scripts that were not kept. On the original
-result files it reproduces the statistical tables of the paper.
+paper were computed with separate ad hoc scripts. On the result files of the
+paper it reproduces the statistical tables. Two RAW runs of EfficientNet-B0 on
+the hemorrhagic task have an undefined (NaN) test AUROC because of numerical
+overflow under mixed-precision inference; their seeds are left out of that
+AUROC comparison.
+
+## Changes since version 0.1.0
+
+* **Experiment A, RAW condition.** Version 0.1.0 scaled the training,
+  validation and test splits each with its own HU extrema, as the first version
+  of the experiment did. A few slices with unmasked padding, metal artifact or
+  corrupted values make these extrema differ strongly between the splits, so
+  the same HU value was mapped to different inputs. The extrema of the training
+  split are now applied to all three splits, without clipping. The 40 RAW runs
+  were repeated this way and are the ones reported in the paper; the BRAIN runs
+  and Experiment B are not affected. Do not continue a results folder that holds
+  RAW files of version 0.1.0: complete files are skipped, not recomputed.
+* **DICOM conversion.** The inversion of MONOCHROME1 images before the HU
+  rescaling was removed. It would give wrong HU values, but it was never
+  applied: no DICOM slice of the dataset is encoded as MONOCHROME1.
+* **Statistics.** `compute_statistics.py` also computes the one-sided
+  superiority analysis, the AUROC sensitivity analysis and the transfer of every
+  validation-selected window to the other architectures.
 
 ## Reproducibility notes
 
-* The scripts reproduce the behaviour of the original experiment notebooks:
+* Apart from the RAW normalization described above, the scripts reproduce the
+  behaviour of the original experiment notebooks:
   sample order, seeding, augmentation, AMP, gradient clipping, scheduler,
   early stopping, checkpoint selection and metrics. On CPU, short runs of the
   original code and of this code give identical results. GPU training with

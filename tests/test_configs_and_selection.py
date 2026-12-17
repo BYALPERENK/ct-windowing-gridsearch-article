@@ -10,7 +10,7 @@ def test_grid_has_352_windows_and_five_seeds():
     assert sorted(SEEDS) == [7, 42, 123, 999, 2026]
 
 
-def test_grid_configs_match_paper_table_2():
+def test_grid_configs_match_paper_table_4():
     # (batch size, epoch ceiling, learning rate, scheduler patience, early-stop patience, clipping)
     expected = {
         "ischemic": {"resnet50": (340, 45), "densenet121": (256, 45),

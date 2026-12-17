@@ -10,7 +10,7 @@ an interrupted search can simply be restarted.
     python scripts/train/run_grid.py --task ischemic --arch resnet50 \
         --data-root data/curated --results-dir results/grid
 
-Hyperparameters come from ctwin.configs.GRID_CONFIGS (paper Table 2).
+Hyperparameters come from ctwin.configs.GRID_CONFIGS (paper Table 4).
 """
 
 from __future__ import annotations

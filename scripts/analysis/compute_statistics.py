@@ -8,7 +8,8 @@ Experiment A (Table "motivation-stats"): for each task, architecture and
 metric (test F1, test AUROC) the paired difference BRAIN - RAW over the five
 seeds, its 95% CI, Cohen's d_z, the paired t-test, the Wilcoxon signed-rank
 and Shapiro-Wilk p-values, and Benjamini-Hochberg / Bonferroni adjustment
-over the family of 16 comparisons.
+over the family of 16 comparisons. A seed whose AUROC is undefined (NaN) in
+either condition is left out of that comparison.
 
 Experiment B:
 * selected windows (Table "per-model-optimal"): for each architecture, and
@@ -20,8 +21,13 @@ Experiment B:
 * the grid-wide family (Table "gridwide-perarch"): every one of the 351
   non-clinical windows against the clinical window, BH-adjusted within each
   task and surface;
-* transfer of windows across architectures and across tasks (Table
-  "crosstask"), read off those families;
+* the same family tested one-sided for superiority, with its own BH
+  correction (Table "gridwide-onesided");
+* transfer of the validation-selected windows across architectures (Table
+  "crossarch-transfer") and across tasks (Table "crosstask"), read off the
+  two-sided families;
+* the grid-wide analysis and the cross-task transfer repeated on test AUROC
+  (Table "auroc-sensitivity");
 * reproducibility and agreement of the surfaces (Table "surface-agreement"):
   grid range, clinical seed SD, and split-half Spearman correlations averaged
   over the ten 3-vs-2 seed splits;
@@ -106,7 +112,9 @@ def experiment_a(dirs, log):
             for metric, label in (("f1_macro", "F1"), ("auroc", "AUROC")):
                 raw = [by[(arch, "RAW", s)]["splits"]["TEST"][metric] for s in SEEDS]
                 brain = [by[(arch, "BRAIN", s)]["splits"]["TEST"][metric] for s in SEEDS]
-                rows.append(dict(task=task, arch=arch, metric=label, **paired_comparison(brain, raw)))
+                both = [(b, r) for b, r in zip(brain, raw) if np.isfinite(b) and np.isfinite(r)]
+                rows.append(dict(task=task, arch=arch, metric=label, n=len(both),
+                                 **paired_comparison(*zip(*both))))
     bh, bonf = adjust([r["p"] for r in rows])
     for r, a, b in zip(rows, bh, bonf):
         r["p_bh"], r["p_bonf"] = float(a), float(b)
@@ -116,15 +124,16 @@ def experiment_a(dirs, log):
     for r in rows:
         log(f"{r['task']:<12} {NAMES[r['arch']]:<16} {r['metric']:<6} {r['delta']:+7.3f} "
             f"[{r['ci_low']:+.3f}, {r['ci_high']:+.3f}] {r['dz']:+6.2f} {fmt_p(r['p']):>7} "
-            f"{fmt_p(r['p_bh']):>7} {fmt_p(r['p_bonf']):>7} {r['p_wilcoxon']:7.4f} {r['p_shapiro']:6.3f}")
+            f"{fmt_p(r['p_bh']):>7} {fmt_p(r['p_bonf']):>7} {r['p_wilcoxon']:7.4f} {r['p_shapiro']:6.3f}"
+            + (f"   (n = {r['n']} seeds)" if r["n"] < len(SEEDS) else ""))
     for task in TASKS:
         sub = [r for r in rows if r["task"] == task]
         log(f"  {task}: {sum(r['p_bh'] < ALPHA for r in sub)}/8 survive BH, "
             f"{sum(r['p_bonf'] < ALPHA for r in sub)}/8 survive Bonferroni")
     log(f"  smallest Shapiro-Wilk p in this family: {min(r['p_shapiro'] for r in rows):.3f}")
-    log.csv("experiment_a_stats.csv", ["task", "architecture", "metric", "delta", "ci_low", "ci_high", "d_z",
+    log.csv("experiment_a_stats.csv", ["task", "architecture", "metric", "n_seeds", "delta", "ci_low", "ci_high", "d_z",
                                        "p", "p_bh", "p_bonf", "p_wilcoxon", "p_shapiro"],
-            [[r["task"], r["arch"], r["metric"], r["delta"], r["ci_low"], r["ci_high"], r["dz"], r["p"],
+            [[r["task"], r["arch"], r["metric"], r["n"], r["delta"], r["ci_low"], r["ci_high"], r["dz"], r["p"],
               r["p_bh"], r["p_bonf"], r["p_wilcoxon"], r["p_shapiro"]] for r in rows])
     return rows
 
@@ -192,18 +201,110 @@ def selected_windows(S, log):
     return sel
 
 
-def gridwide(S):
-    """Every non-clinical window vs. the clinical one, BH within (task, surface)."""
+def gridwide(S, key="test"):
+    """Every non-clinical window vs. the clinical one on one metric ("test": test
+    F1, "auc": test AUROC), BH within (task, surface). p_bh belongs to the
+    two-sided tests, p_bh_greater to the one-sided tests of superiority."""
     fam = {}
     for task in TASKS:
         for surf in SURFACES:
-            test = S[task]["test"][surf]
+            test = S[task][key][surf]
             clin = test[:, CI, CJ]
             cells = [(i, j) for i in range(len(WWS)) for j in range(len(WCS)) if (i, j) != (CI, CJ)]
             comps = [paired_comparison(test[:, i, j], clin) for i, j in cells]
             bh, _ = adjust([c["p"] for c in comps])
-            fam[(task, surf)] = {cell: dict(c, p_bh=float(a)) for cell, c, a in zip(cells, comps, bh)}
+            bh1, _ = adjust([c["p_greater"] for c in comps])
+            fam[(task, surf)] = {cell: dict(c, p_bh=float(a), p_bh_greater=float(b))
+                                 for cell, c, a, b in zip(cells, comps, bh, bh1)}
     return fam
+
+
+def surviving(f, p_key="p_bh", sign=1):
+    """Windows of one family that differ in the given direction after correction."""
+    return {c: v for c, v in f.items() if v[p_key] < ALPHA and sign * v["delta"] > 0}
+
+
+def largest(cells):
+    """The surviving window with the largest mean gain, or None."""
+    return max(sorted(cells), key=lambda c: cells[c]["delta"]) if cells else None
+
+
+def onesided_report(fam, sel, log):
+    log("\n" + "=" * 100)
+    log("EXPERIMENT B - one-sided grid-wide superiority analysis of test F1 (BH over the same 351 windows)")
+    log("=" * 100)
+    log(f"{'Task':<12} {'Surface':<16} {'two-sided':>9} {'one-sided':>9} {'largest gain':>12} {'at':>7} "
+        f"{'selected one-sided p_BH':>23}")
+    rows = []
+    for (task, surf), f in fam.items():
+        two, one = surviving(f), surviving(f, "p_bh_greater")
+        best, s = largest(one), sel[(task, surf)]
+        sel_p = f[s]["p_bh_greater"] if s in f else float("nan")
+        log(f"{task:<12} {NAMES[surf]:<16} {len(two):>9} {len(one):>9} "
+            + (f"{one[best]['delta']:+12.3f} {win(*best):>7}" if best else f"{'---':>12} {'---':>7}")
+            + f" {sel_p:23.3f}")
+        rows.append([task, surf, len(two), len(one), one[best]["delta"] if best else "",
+                     win(*best) if best else "", sel_p])
+    log.csv("gridwide_onesided.csv", ["task", "surface", "better_two_sided", "better_one_sided",
+                                      "largest_one_sided_gain", "window", "selected_window_one_sided_p_bh"], rows)
+
+
+def architecture_transfer(fam, sel, log):
+    log("\n" + "=" * 100)
+    log("EXPERIMENT B - each architecture's validation-selected window on the other architectures")
+    log("  delta test F1 vs. the target's clinical window (two-sided p_BH of the target's grid-wide family)")
+    log("=" * 100)
+    rows = []
+    for task in TASKS:
+        for src in ARCH_ORDER:
+            cell, parts = sel[(task, src)], []
+            for tgt in ARCH_ORDER:
+                if tgt == src:
+                    continue
+                v = fam[(task, tgt)].get(cell)
+                if v is None:  # the transferred window is the clinical window itself
+                    parts.append(f"{NAMES[tgt]} (clinical window)")
+                    continue
+                parts.append(f"{NAMES[tgt]} {v['delta']:+.3f} ({fmt_p(v['p_bh'])})")
+                rows.append([task, src, int(WWS[cell[0]]), int(WCS[cell[1]]), tgt, v["delta"], v["dz"],
+                             v["p_bh"], v["p_bh_greater"]])
+            log(f"  {task:<12} {NAMES[src]:<16} {win(*cell):>7}: " + "; ".join(parts))
+    log(f"  {len(rows)} transfers: {sum(r[7] < ALPHA and r[5] > 0 for r in rows)} significantly better, "
+        f"{sum(r[7] < ALPHA and r[5] < 0 for r in rows)} significantly worse; "
+        f"{sum(r[8] < ALPHA for r in rows)} better under the one-sided correction")
+    log.csv("architecture_transfer.csv", ["task", "source_architecture", "ww", "wc", "target_architecture",
+                                          "delta_f1", "d_z", "p_bh", "p_bh_one_sided"], rows)
+
+
+def auroc_report(fam, sel, log):
+    log("\n" + "=" * 100)
+    log("EXPERIMENT B - grid-wide sensitivity analysis on test AUROC, and cross-task transfer on AUROC")
+    log("=" * 100)
+    log(f"{'Task':<12} {'Surface':<16} {'better':>6} {'worse':>6} {'one-sided':>9} {'largest gain':>12} "
+        f"{'at':>7} | {'transferred':>11} {'dAUROC':>7} {'p_BH':>7} | {'selected':>8} {'p_BH':>7} {'one-sided':>9}")
+    rows = []
+    for (task, surf), f in fam.items():
+        other = TASKS[1 - TASKS.index(task)]
+        two, one, worse = surviving(f), surviving(f, "p_bh_greater"), surviving(f, sign=-1)
+        best, cell, s = largest(two), sel[(other, surf)], sel[(task, surf)]
+        nan = dict(delta=0.0, p_bh=float("nan"), p_bh_greater=float("nan"))  # the clinical window itself
+        t, own = f.get(cell, nan), f.get(s, nan)
+        log(f"{task:<12} {NAMES[surf]:<16} {len(two):>6} {len(worse):>6} {len(one):>9} "
+            + (f"{two[best]['delta']:+12.3f} {win(*best):>7}" if best else f"{'---':>12} {'---':>7}")
+            + f" | {win(*cell):>11} {t['delta']:+7.3f} {fmt_p(t['p_bh']):>7}"
+            + f" | {own['delta']:+8.3f} {fmt_p(own['p_bh']):>7} {fmt_p(own['p_bh_greater']):>9}")
+        rows.append([task, surf, len(two), len(worse), len(one), two[best]["delta"] if best else "",
+                     win(*best) if best else "", win(*cell), t["delta"], t["p_bh"],
+                     win(*s), own["delta"], own["p_bh"], own["p_bh_greater"]])
+    log.csv("gridwide_auroc.csv", ["task", "surface", "better_bh", "worse_bh", "better_one_sided", "largest_gain",
+                                   "largest_gain_window", "transferred_window", "transferred_delta_auroc",
+                                   "transferred_p_bh", "selected_window", "selected_delta_auroc", "selected_p_bh",
+                                   "selected_one_sided_p_bh"], rows)
+    for t in TASKS:
+        for p_key, name in (("p_bh", "two-sided"), ("p_bh_greater", "one-sided")):
+            surv = [surviving(fam[(t, a)], p_key) for a in ARCH_ORDER]
+            shared = [c for c in set().union(*surv) if sum(c in x for x in surv) > 1]
+            log(f"  {t}, {name}: {len(shared)} windows survive as better on two or more architectures")
 
 
 def gridwide_report(fam, sel, log):
@@ -232,9 +333,9 @@ def gridwide_report(fam, sel, log):
     log.csv("gridwide.csv", ["task", "surface", "nominal", "nominal_better", "better_bh", "worse_bh",
                              "largest_gain", "largest_gain_window", "selected_window_p_bh"], rows)
     log.csv("gridwide_cells.csv", ["task", "surface", "ww", "wc", "delta_f1", "ci_low", "ci_high", "d_z",
-                                   "p", "p_bh", "p_wilcoxon", "p_shapiro"],
+                                   "p", "p_bh", "p_one_sided", "p_bh_one_sided", "p_wilcoxon", "p_shapiro"],
             [[t, s, int(WWS[i]), int(WCS[j]), v["delta"], v["ci_low"], v["ci_high"], v["dz"], v["p"],
-              v["p_bh"], v["p_wilcoxon"], v["p_shapiro"]]
+              v["p_bh"], v["p_greater"], v["p_bh_greater"], v["p_wilcoxon"], v["p_shapiro"]]
              for (t, s), f in fam.items() for (i, j), v in sorted(f.items())])
     sw = [v["p_shapiro"] for f in fam.values() for v in f.values()]
     log(f"  Shapiro-Wilk on the grid-wide paired differences: {sum(x <= ALPHA for x in sw)} of {len(sw)} "
@@ -256,22 +357,6 @@ def gridwide_report(fam, sel, log):
                     + f"   ({low_wc} at WC<=30)")
     u = [set().union(*(surv[(t, a)] for a in ARCH_ORDER)) for t in TASKS]
     log(f"  windows surviving on some architecture in both tasks: {len(u[0] & u[1])}")
-
-    log("\nEach architecture's largest surviving window applied to the other architectures "
-        "(delta F1 vs. their clinical window, p_BH in their family):")
-    trows = []
-    for t in TASKS:
-        for a in ARCH_ORDER:
-            if not surv[(t, a)]:
-                continue
-            best = max(sorted(surv[(t, a)]), key=lambda c: fam[(t, a)][c]["delta"])
-            parts = [f"{NAMES[b]} {fam[(t, b)][best]['delta']:+.3f} (p_BH {fmt_p(fam[(t, b)][best]['p_bh'])})"
-                     for b in ARCH_ORDER if b != a]
-            log(f"  {t:<12} {NAMES[a]:<16} {win(*best):>7}: " + "; ".join(parts))
-            trows += [[t, a, int(WWS[best[0]]), int(WCS[best[1]]), b, fam[(t, b)][best]["delta"],
-                       fam[(t, b)][best]["dz"], fam[(t, b)][best]["p_bh"]] for b in ARCH_ORDER if b != a]
-    log.csv("architecture_transfer.csv", ["task", "source_architecture", "ww", "wc", "target_architecture",
-                                          "delta_f1", "d_z", "p_bh"], trows)
 
 
 def crosstask(fam, sel, log):
@@ -381,7 +466,10 @@ def main(argv=None) -> int:
     sel = selected_windows(S, log)
     fam = gridwide(S)
     gridwide_report(fam, sel, log)
+    onesided_report(fam, sel, log)
+    architecture_transfer(fam, sel, log)
     crosstask(fam, sel, log)
+    auroc_report(gridwide(S, "auc"), sel, log)
     agreement(S, log)
     text_numbers(S, sel, log)
     log.save()

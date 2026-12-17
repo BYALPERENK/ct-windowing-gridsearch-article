@@ -1,10 +1,10 @@
-"""Figure 5 - schematic of Experiment B (systematic grid search with testing and
-comparison), in the same visual language as Figure 4. All CT panels are real windowed
+"""Figure 4 - schematic of Experiment B (systematic grid search with testing and
+comparison), in the same visual language as Figure 3. All CT panels are real windowed
 renderings of one example slice given with --dicom; the 3x3 contact sheet shows what
 the grid produces, and the grid schematic plots the true 352-point (22 WW x 16 WC)
 sampling with the clinical window marked.
 
-    python scripts/figures/make_fig5_experiment_b.py --dicom example.dcm --out figures/experiment_B.png
+    python scripts/figures/make_experiment_b_figure.py --dicom example.dcm --out figures/experiment_B.png
 """
 import argparse
 _p = argparse.ArgumentParser(description=__doc__.split(chr(10) * 2)[0])

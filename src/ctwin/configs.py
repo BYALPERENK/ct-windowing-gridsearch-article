@@ -1,4 +1,4 @@
-"""Experiment settings (paper Sec. 3.3 and Table 2).
+"""Experiment settings (paper Sec. 3.3 and Table 4).
 
 The values are those recorded in the original training scripts and in the
 headers of their result files.
@@ -52,7 +52,7 @@ EXPERIMENT_A_CONFIGS: dict[str, TrainConfig] = {
                                    lr_patience=4, early_stop_patience=7),
 }
 
-# Experiment A conditions: None = RAW (split-wide min-max), else (WW, WC)
+# Experiment A conditions: None = RAW (min-max with training-split constants), else (WW, WC)
 EXPERIMENT_A_CONDITIONS: dict[str, tuple[int, int] | None] = {
     "RAW": None,
     "BRAIN": BRAIN_WINDOW,

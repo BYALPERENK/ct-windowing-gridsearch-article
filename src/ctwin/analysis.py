@@ -81,13 +81,17 @@ def load_grid(task_dir: str, task: str, metrics=(("TEST", "f1_macro"),), archs=A
 
 
 def load_experiment_a(task_dir: str, archs=ARCH_ORDER, seeds=SEEDS,
-                      conditions=("RAW", "BRAIN"), required=(("TEST", "f1_macro"), ("TEST", "auroc"))):
+                      conditions=("RAW", "BRAIN"), required=(("TEST", "f1_macro"), ("TEST", "auroc")),
+                      may_be_nan=(("TEST", "auroc"),)):
     """Parse the Experiment A result files of a task folder.
 
     Exactly one file per architecture, condition and seed must be present,
-    with finite values for the required (split, metric) pairs, so that every
-    summary is taken over the same seeds. Returns (records, {arch: folder});
-    each record is the parsed file plus "arch" and "path".
+    with a value for the required (split, metric) pairs. The value must be
+    finite, except that the pairs in may_be_nan may be NaN: the test AUROC of
+    two RAW runs of the paper is undefined because of numerical overflow under
+    mixed-precision inference. Callers leave such seeds out pairwise. Returns
+    (records, {arch: folder}); each record is the parsed file plus "arch" and
+    "path".
     """
     dirs = resolve_arch_dirs(task_dir, archs)
     records = []
@@ -102,6 +106,8 @@ def load_experiment_a(task_dir: str, archs=ARCH_ORDER, seeds=SEEDS,
                     raise ValueError(f"{path}: file says condition={rec['condition']}, seed={rec['seed']}")
                 for split, metric in required:
                     value = rec["splits"].get(split, {}).get(metric)
+                    if value is not None and math.isnan(value) and (split, metric) in may_be_nan:
+                        continue
                     if value is None or not math.isfinite(value):
                         raise ValueError(f"{path}: {split} {metric} is missing or not finite ({value})")
                 rec["arch"] = arch

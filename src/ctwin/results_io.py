@@ -134,10 +134,14 @@ def write_grid_result(path: str, task: str, arch: str, cfg, seed: int, ww: int, 
 
 
 def write_experiment_a_result(path: str, task: str, arch: str, cfg, seed: int, condition: str,
-                              window: tuple[int, int] | None, run: dict, class_names) -> None:
+                              window: tuple[int, int] | None, run: dict, class_names,
+                              raw_range: tuple[int, int] | None = None) -> None:
+    """raw_range: the training-split HU extrema used by the RAW condition."""
     lines = [_RULE, "CONDITION", f"  Condition    : {condition}"]
     if window is None:
-        lines.append("  Windowing    : none (split-wide min-max -> [0,1])")
+        lines.append("  Windowing    : none (global min-max, constants from the training split)")
+        if raw_range is not None:
+            lines.append(f"  RAW constants: [{raw_range[0]}, {raw_range[1]}] HU")
     else:
         ww, wc = window
         lo, hi = window_bounds(ww, wc)

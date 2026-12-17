@@ -16,6 +16,7 @@ def test_paired_comparison_matches_hand_computation():
     assert r["dz"] == pytest.approx(d.mean() / sd)
     assert r["ci_high"] - r["delta"] == pytest.approx(2.7764451 * sd / math.sqrt(5), rel=1e-6)
     assert 0 < r["p"] < 0.01
+    assert r["p_greater"] == pytest.approx(r["p"] / 2)  # the mean difference is positive
     assert r["p_wilcoxon"] == pytest.approx(0.0625)  # smallest attainable two-sided p at n = 5
 
 

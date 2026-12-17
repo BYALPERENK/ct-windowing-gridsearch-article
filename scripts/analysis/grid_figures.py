@@ -1,11 +1,11 @@
 """Experiment B figures and Section 4.2 numbers from the grid-search results.
 
-* Figures 6 and 7: heatmaps of the model-averaged test F1 (macro) over the
+* Figures 5 and 6: heatmaps of the model-averaged test F1 (macro) over the
   WW x WC grid, i.e. the mean over 4 architectures x 5 seeds = 20 runs per
   cell. The clinical window (WW=80, WC=40) is marked with a blue square and
   the optimum with a magenta star. The optimum is selected on the mean
   VALIDATION F1, so the test set is only used for reporting.
-* Figures 8 and 9: marginal effect of WW and of WC on test F1. Each point is
+* Figures 7 and 8: marginal effect of WW and of WC on test F1. Each point is
   the mean over every run sharing that WW (16 WC x 4 architectures x 5 seeds
   = 320 runs) or that WC (22 x 4 x 5 = 440 runs); error bars are the standard
   deviation over the same runs, not standard errors.
